@@ -22,7 +22,7 @@ public static class WorkshopBuilder
 
     // Материалы (статические, заполняются в Build)
     static Material _floor, _wall, _machine, _light, _accent, _beltMat, _part,
-                   _cart, _steel, _dark, _green, _screen, _wood, _red;
+                   _cart, _steel, _dark, _green, _screen, _wood, _red, _mill;
 
     [MenuItem("Workshop/Build Scene")]
     public static void Build()
@@ -80,7 +80,7 @@ public static class WorkshopBuilder
         for (int i = 0; i < 6; i++)
         {
             float x = (i % 2 == 0) ? -0.33f : 0.33f;
-            float z = 0.75f + 0.3f * (i / 2);
+            float z = -(0.75f + 0.3f * (i / 2));
             cartSlotsArr[i] = Empty("CartSlot" + i, new Vector3(x, 0.3f, z), cartGo.transform).transform;
         }
 
@@ -95,6 +95,28 @@ public static class WorkshopBuilder
         GameObject partGo = Cyl("Part", 0.5f, 0.4f, new Vector3(0, 0.2f, 0), _part, null);
         PrefabUtility.SaveAsPrefabAsset(partGo, PrefabPath);
         Object.DestroyImmediate(partGo);
+
+        // --- Диагностика (env-переменные, в обычном сцене отсутствуют) ---
+        // CDM_TESTLOAD=1: три цилиндра на вилах — проверка, что слоты стоят на вилах.
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("CDM_TESTLOAD")))
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
+            for (int i = 0; i < 3; i++)
+            {
+                GameObject go = Object.Instantiate(prefab, cartSlotsArr[i]);
+                go.transform.localPosition = Vector3.zero;
+                go.name = "TestPart" + i;
+            }
+        }
+        // CDM_MARKERS=1: цветные маркеры сторон света вокруг тележки — проверка ориентации камеры.
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("CDM_MARKERS")))
+        {
+            Vector3 c = wpPos[0];
+            Box("MarkXp", new Vector3(0.5f, 1f, 0.5f), c + new Vector3(2.5f, 0.5f, 0f), MakeMat("MatDbgRed", new Color(1f, 0f, 0f), 0f, 1f));
+            Box("MarkXn", new Vector3(0.5f, 1f, 0.5f), c + new Vector3(-2.5f, 0.5f, 0f), MakeMat("MatDbgBlue", new Color(0f, 0f, 1f), 0f, 1f));
+            Box("MarkZp", new Vector3(0.5f, 1f, 0.5f), c + new Vector3(0f, 0.5f, 2.5f), MakeMat("MatDbgGreen", new Color(0f, 1f, 0f), 0f, 1f));
+            Box("MarkZn", new Vector3(0.5f, 1f, 0.5f), c + new Vector3(0f, 0.5f, -2.5f), MakeMat("MatDbgYellow", new Color(1f, 1f, 0f), 0f, 1f));
+        }
 
         // --- Оркестратор ячейки ---
         GameObject ctrlGo = new GameObject("WorkshopController");
@@ -328,8 +350,9 @@ public static class WorkshopBuilder
         GameObject cam = GameObject.Find("Main Camera");
         if (cam != null)
         {
-            cam.transform.position = new Vector3(17, 12, -16);
-            cam.transform.LookAt(new Vector3(0, 1, 2));
+            // Ракурс «обзор цеха» с юго-запада: станок в центре, конвейеры по бокам
+            cam.transform.position = new Vector3(-11f, 8.5f, -9.5f);
+            cam.transform.LookAt(new Vector3(1.5f, 0.8f, 4.8f));
         }
         GameObject sun = GameObject.Find("Directional Light");
         if (sun != null) sun.transform.rotation = Quaternion.Euler(50, -30, 0);
@@ -343,10 +366,45 @@ public static class WorkshopBuilder
         l.color = new Color(1f, 0.96f, 0.88f);
     }
 
+    /// Доворот импортированной модели фрезеровочного станка (дверью к конвейерам).
+    const float MachineYaw = 0f;
+
     static CncMachine BuildMachine()
     {
         GameObject root = new GameObject("CNC-001");
         root.transform.position = new Vector3(0, 0, 6);
+
+        // Реальная модель вертикального фрезеровочного центра (CAD-модель «в стиле
+        // Haas Mini Mill», публичный репозиторий muksedulmumin/CNC-Mini-Mill-SolidWorks,
+        // STL сконвертирован в OBJ). Дверь/шпиндель у неё — часть меша, не анимируются.
+        GameObject mill = PlaceModel("Assets/Models/CNCMill.obj", new Vector3(0, 0, 6), 3.6f, MachineYaw, true);
+        if (mill != null)
+        {
+            // Временная проверка развёртки (CDM_YAWTEST): копия модели на каждый вариант yaw
+            if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("CDM_YAWTEST")))
+                for (int i = 1; i < 4; i++)
+                    PlaceModel("Assets/Models/CNCMill.obj", new Vector3(4f + 4f * i, 0, 10f), 3.6f, 90f * i, true);
+
+            mill.transform.SetParent(root.transform, true);
+            _mill = MakeMat("MatMill", new Color(0.45f, 0.47f, 0.50f), 0.35f, 0.5f);
+            foreach (MeshRenderer mr in mill.GetComponentsInChildren<MeshRenderer>(true))
+                mr.sharedMaterial = _mill;
+            Bounds b = GetBounds(mill);
+            // Сигнальная башня на крыше станка: красный / жёлтый / зелёный.
+            // Координаты считаем в мире, но хелперы ставят localPosition — переводим в локальные.
+            Vector3 topWorld = new Vector3(b.center.x + b.size.x * 0.30f, b.min.y + 2.25f, b.center.z + b.size.z * 0.25f);
+            Vector3 top = root.transform.InverseTransformPoint(topWorld);
+            Cyl("LightPole", 0.07f, 0.3f, top + new Vector3(0f, 0.15f, 0f), _dark, root.transform);
+            Cyl("LampRed", 0.22f, 0.2f, top + new Vector3(0f, 0.40f, 0f), _red, root.transform);
+            Cyl("LampYellow", 0.22f, 0.2f, top + new Vector3(0f, 0.62f, 0f), _accent, root.transform);
+            GameObject millLamp = Cyl("StatusLight", 0.22f, 0.2f, top + new Vector3(0f, 0.84f, 0f), _green, root.transform);
+
+            CncMachine millM = root.AddComponent<CncMachine>();
+            millM.statusLight = millLamp.GetComponent<MeshRenderer>();
+            return millM;
+        }
+
+        // --- Fallback: процедурный станок (если модель не импортирована) ---
         Transform t = root.transform;
 
         Box("Body", new Vector3(4.6f, 3.2f, 3.4f), new Vector3(0, 1.6f, 0), _machine, t);
@@ -415,9 +473,11 @@ public static class WorkshopBuilder
         Box("ForeArm", new Vector3(0.18f, l2, 0.18f), new Vector3(l2 / 2, 0, 0), _accent, elbow, Quaternion.Euler(0, 0, -90));
 
         Transform wrist = Empty("WristJoint", new Vector3(l2, 0, 0), elbow).transform;
-        Box("Palm", new Vector3(0.3f, 0.14f, 0.36f), new Vector3(0.12f, 0, 0), _dark, wrist);
-        Transform fL = Box("FingerLeft", new Vector3(0.07f, 0.3f, 0.07f), new Vector3(0.24f, -0.12f, 0.15f), _steel, wrist).transform;
-        Transform fR = Box("FingerRight", new Vector3(0.07f, 0.3f, 0.07f), new Vector3(0.24f, -0.12f, -0.15f), _steel, wrist).transform;
+        // Захват рассчитан на цилиндр Ø0.5: пальцы по краям детали, в раскрытом виде
+        // зазор больше диаметра, в закрытом — прижимаются к боковой поверхности.
+        Box("Palm", new Vector3(0.26f, 0.12f, 0.62f), new Vector3(0f, 0.34f, 0f), _dark, wrist);
+        Transform fL = Box("FingerLeft", new Vector3(0.07f, 0.34f, 0.07f), new Vector3(0f, 0.16f, 0.29f), _steel, wrist).transform;
+        Transform fR = Box("FingerRight", new Vector3(0.07f, 0.34f, 0.07f), new Vector3(0f, 0.16f, -0.29f), _steel, wrist).transform;
 
         RobotArm arm = root.AddComponent<RobotArm>();
         arm.yawJoint = yaw;
