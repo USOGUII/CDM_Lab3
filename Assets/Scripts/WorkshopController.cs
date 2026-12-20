@@ -94,7 +94,18 @@ public class WorkshopController : MonoBehaviour
         if (part != null) infeed.AddPart(part);
     }
 
-    void OnOutfeedEnd(GameObject part) { waitingForCart.Add(part); }
+    void OnOutfeedEnd(GameObject part)
+    {
+        waitingForCart.Add(part);
+        // Не копим готовые детали в одной точке (стопкой наезжают друг в друга):
+        // выстраиваем их в очередь за стопором выходного конвейера.
+        if (part != null && outfeed != null)
+        {
+            Vector3 p = part.transform.localPosition;
+            p.x = outfeed.endLocalX - 0.9f * (waitingForCart.Count - 1);
+            part.transform.localPosition = p;
+        }
+    }
 
     void OnMachineDone() { machineDoneFlag = true; }
 
@@ -106,11 +117,14 @@ public class WorkshopController : MonoBehaviour
             if (waitingForCart.Count == 0) continue;
             if (cart != null && cart.Waiting && cart.StoppedAt == loadStationIndex)
             {
+                int slot = 0;
                 foreach (GameObject p in waitingForCart)
                 {
                     if (p == null) continue;
                     p.transform.SetParent(cartSlot, false);
-                    p.transform.localPosition = Vector3.zero;
+                    // разкладываем готовые детали по местам на платформе, а не в одну точку
+                    p.transform.localPosition = new Vector3(0.7f * slot, 0f, 0f);
+                    slot++;
                 }
                 waitingForCart.Clear();
                 inCycle = Mathf.Max(0, inCycle - 1);
