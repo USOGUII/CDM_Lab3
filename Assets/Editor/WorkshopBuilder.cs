@@ -75,13 +75,14 @@ public static class WorkshopBuilder
         cartGo.transform.position = wpPos[0];
         GameObject forklift = PlaceModel("Assets/Models/Forklift.fbx", wpPos[0], 2.9f, 0f, true, 90f);
         if (forklift != null) forklift.transform.SetParent(cartGo.transform, true);
-        // посадочные места цилиндров на вилах погрузчика (2 колонки x 3 ряда, впереди тележки)
-        Transform[] cartSlotsArr = new Transform[6];
-        for (int i = 0; i < 6; i++)
+        // Посадочные места цилиндров на вилах погрузчика (2 колонки x 2 ряда).
+        // Ряды разнесены на 0.6 м — цилиндры Ø0.5 не касаются друг друга.
+        Transform[] cartSlotsArr = new Transform[4];
+        for (int i = 0; i < 4; i++)
         {
             float x = (i % 2 == 0) ? -0.33f : 0.33f;
-            float z = -(0.75f + 0.3f * (i / 2));
-            cartSlotsArr[i] = Empty("CartSlot" + i, new Vector3(x, 0.3f, z), cartGo.transform).transform;
+            float z = -(0.7f + 0.6f * (i / 2));
+            cartSlotsArr[i] = Empty("CartSlot" + i, new Vector3(x, 0.35f, z), cartGo.transform).transform;
         }
 
         CartMover cart = cartGo.AddComponent<CartMover>();
@@ -386,7 +387,9 @@ public static class WorkshopBuilder
                     PlaceModel("Assets/Models/CNCMill.obj", new Vector3(4f + 4f * i, 0, 10f), 3.6f, 90f * i, true);
 
             mill.transform.SetParent(root.transform, true);
-            _mill = MakeMat("MatMill", new Color(0.45f, 0.47f, 0.50f), 0.35f, 0.5f);
+            // Матовый светло-серый, как на референсном рендере CAD-модели:
+            // никакого «зеркала» — станок выглядит крашеным металлом.
+            _mill = MakeMat("MatMill", new Color(0.70f, 0.71f, 0.73f), 0.02f, 0.35f);
             foreach (MeshRenderer mr in mill.GetComponentsInChildren<MeshRenderer>(true))
                 mr.sharedMaterial = _mill;
             Bounds b = GetBounds(mill);

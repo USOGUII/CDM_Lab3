@@ -51,6 +51,16 @@ public class RobotArm : MonoBehaviour
     /// Захват/отпускание детали.
     public void Grip(bool closed) { gripClosed = closed; }
 
+    /// Деталь телепортируется прямо в захват (между пальцами), остаётся
+    /// вертикальной — рука всегда «держит» цилиндр, а не берёт его издалека.
+    public void AttachPart(GameObject part)
+    {
+        if (part == null) return;
+        part.transform.SetParent(Hand, true);
+        part.transform.position = Hand.position;
+        part.transform.rotation = Quaternion.identity;
+    }
+
     void Update()
     {
         float yawT = cur[0], shoulderT = cur[1], elbowT = cur[2];

@@ -28,12 +28,12 @@ public class WorkshopController : MonoBehaviour
     public GameObject partPrefab;
     public float spawnInterval = 4f;    // сек между появлением новых деталей
     public int maxParts = 6;            // максимум деталей «в работе» одновременно
-    public Vector3 spawnLocal = new Vector3(-4.3f, 0.44f, 0f); // локально входному конвейеру
+    public Vector3 spawnLocal = new Vector3(-4.3f, 0.5f, 0f);  // локально входному конвейеру
 
     [Header("Станции (мировые координаты)")]
-    public Vector3 pickPos = new Vector3(-3.7f, 0.89f, 4.2f);    // конец входного конвейера
-    public Vector3 machineInPos = new Vector3(0f, 1.2f, 5.0f);   // внутри станка
-    public Vector3 placeOutPos = new Vector3(3.85f, 0.89f, 4.2f);// начало выходного конвейера
+    public Vector3 pickPos = new Vector3(-3.7f, 0.97f, 4.2f);    // конец входного конвейера
+    public Vector3 machineInPos = new Vector3(0f, 1.25f, 4.9f);  // внутри станка
+    public Vector3 placeOutPos = new Vector3(3.85f, 0.97f, 4.2f);// начало выходного конвейера
     public int loadStationIndex = 0;    // waypoint тележки, на котором происходит погрузка
     public int unloadStationIndex = 3;  // waypoint тележки, на котором происходит выгрузка
     public int outfeedCapacity = 4;     // выходная лента «заполнена» при таком числе деталей
@@ -42,8 +42,8 @@ public class WorkshopController : MonoBehaviour
     public bool lineEnabled = true;   // false: новые детали не спавнятся, цикл ячейки не стартует
 
     [Header("Тайминги, сек")]
-    public float reachTime = 1.4f;
-    public float shortMoveTime = 0.8f;
+    public float reachTime = 1.0f;
+    public float shortMoveTime = 0.55f;
 
     /// Локальная цель «парковки» манипулятора (рука сложена вверх).
     public Vector3 parkLocal = new Vector3(0.7f, 1.35f, 0f);
@@ -149,17 +149,19 @@ public class WorkshopController : MonoBehaviour
             yield return new WaitUntil(() => readyPart != null);    // ждём прибытие детали в конец 1-й ленты
             GameObject part = readyPart;
             readyPart = null;
-            infeed.RemovePart(part);
-            inCycle++;
 
             machine.SetDoor(true);
-            yield return Wait(1.2f);
+            yield return Wait(0.5f);
 
             // --- манипулятор загрузки: pick-up со стопора -> в станок ---
             yield return MoveArm(armIn, pickPos);
             armIn.Grip(false); yield return Wait(0.35f);
             armIn.Grip(true);  yield return Wait(0.45f);
-            part.transform.SetParent(armIn.Hand, true);
+            armIn.AttachPart(part);          // цилиндр телепортируется в захват
+            // Очередь сдвигается только ПОСЛЕ захвата: следующая деталь
+            // приезжает на место, когда рука уже держит предыдущую.
+            infeed.RemovePart(part);
+            inCycle++;
             yield return MoveArm(armIn, pickPos + Vector3.up * 0.45f, shortMoveTime);
             yield return MoveArm(armIn, machineInPos);
             armIn.Grip(false); yield return Wait(0.35f);
@@ -168,20 +170,20 @@ public class WorkshopController : MonoBehaviour
             yield return MoveArm(armIn, machineInPos + Vector3.up * 0.4f, shortMoveTime);
             ParkArm(armIn);
 
-            // --- станок ЧПУ ---
+            // --- станок ЧПУ: дверь закрывается быстро (260°/с), ждём минимум ---
             machine.SetDoor(false);
-            yield return Wait(1.0f);
+            yield return Wait(0.4f);
             machineDoneFlag = false;
             machine.StartProcessing();
             yield return new WaitUntil(() => machineDoneFlag);
             machine.SetDoor(true);
-            yield return Wait(1.2f);
+            yield return Wait(0.5f);
 
             // --- манипулятор выгрузки: из станка -> на выходной конвейер ---
             yield return MoveArm(armOut, machineInPos);
             armOut.Grip(false); yield return Wait(0.35f);
             armOut.Grip(true);  yield return Wait(0.45f);
-            part.transform.SetParent(armOut.Hand, true);
+            armOut.AttachPart(part);         // цилиндр телепортируется в захват
             yield return MoveArm(armOut, machineInPos + Vector3.up * 0.45f, shortMoveTime);
             yield return MoveArm(armOut, placeOutPos);
             armOut.Grip(false); yield return Wait(0.35f);
@@ -192,7 +194,7 @@ public class WorkshopController : MonoBehaviour
             yield return MoveArm(armOut, machineInPos + Vector3.up * 0.4f, shortMoveTime);
             ParkArm(armOut);
 
-            yield return Wait(1.0f);
+            yield return Wait(0.6f);
         }
     }
 

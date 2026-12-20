@@ -12,12 +12,12 @@ public class CncMachine : MonoBehaviour
     [Header("Визуальные части")]
     public Transform door;              // pivot двери (локальный Y = угол открывания)
     public float doorOpenAngle = 105f;  // градусов
-    public float doorSpeedDeg = 140f;   // градусов в секунду
+    public float doorSpeedDeg = 260f;   // градусов в секунду (быстрое закрытие)
     public Transform spindle;           // вращается при работе
     public Renderer statusLight;        // лампа: тёмно-зелёная = покой, мигает = обработка
 
     [Header("Обработка")]
-    public float processingTime = 8f;         // сек
+    public float processingTime = 3f;         // сек (ускоренная обработка)
     public float spindleSpeedRpm = 0f;        // текущие обороты (визуальные + из данных ЛР3)
     public float spindleVisualFactor = 0.08f; // rpm -> видимая скорость вращения (град/с)
 
