@@ -17,7 +17,7 @@ public class CncMachine : MonoBehaviour
     public Renderer statusLight;        // лампа: тёмно-зелёная = покой, мигает = обработка
 
     [Header("Обработка")]
-    public float processingTime = 3f;         // сек (ускоренная обработка)
+    public float processingTime = 8f;         // сек (полный цикл обработки)
     public float spindleSpeedRpm = 0f;        // текущие обороты (визуальные + из данных ЛР3)
     public float spindleVisualFactor = 0.08f; // rpm -> видимая скорость вращения (град/с)
 

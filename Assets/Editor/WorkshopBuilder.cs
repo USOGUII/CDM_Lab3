@@ -87,7 +87,7 @@ public static class WorkshopBuilder
 
         CartMover cart = cartGo.AddComponent<CartMover>();
         cart.waypoints = wps;
-        cart.speed = 1.2f;   // «привычная» скорость погрузчика
+        cart.speed = 2.4f;   // ускоренная тележка (x2 к прежней 1.2)
         cart.dwellTime = 2.5f;
 
         ShelfRack rack = BuildDecor();
@@ -378,7 +378,7 @@ public static class WorkshopBuilder
         // Реальная модель вертикального фрезеровочного центра (CAD-модель «в стиле
         // Haas Mini Mill», публичный репозиторий muksedulmumin/CNC-Mini-Mill-SolidWorks,
         // STL сконвертирован в OBJ). Дверь/шпиндель у неё — часть меша, не анимируются.
-        GameObject mill = PlaceModel("Assets/Models/CNCMill.obj", new Vector3(0, 0, 6), 3.6f, MachineYaw, true);
+        GameObject mill = PlaceModel("Assets/Models/CNCMill_2mat.obj", new Vector3(0, 0, 6), 3.6f, MachineYaw, true);
         if (mill != null)
         {
             // Временная проверка развёртки (CDM_YAWTEST): копия модели на каждый вариант yaw
@@ -389,9 +389,18 @@ public static class WorkshopBuilder
             mill.transform.SetParent(root.transform, true);
             // Матовый светло-серый, как на референсном рендере CAD-модели:
             // никакого «зеркала» — станок выглядит крашеным металлом.
-            _mill = MakeMat("MatMill", new Color(0.70f, 0.71f, 0.73f), 0.02f, 0.35f);
+            _mill = MakeMat("MatMill", new Color(0.62f, 0.64f, 0.67f), 0.02f, 0.35f);
+            // Тёмная группа (ноги, станина, mast, панели) — как тёмный акцент на референсе.
+            Material millDark = MakeMat("MatMillDark", new Color(0.22f, 0.23f, 0.25f), 0.10f, 0.5f);
             foreach (MeshRenderer mr in mill.GetComponentsInChildren<MeshRenderer>(true))
-                mr.sharedMaterial = _mill;
+            {
+                MeshFilter mf = mr.GetComponent<MeshFilter>();
+                Mesh mesh = mf != null ? mf.sharedMesh : null;
+                if (mesh != null && mesh.subMeshCount == 2)
+                    mr.sharedMaterials = new Material[] { _mill, millDark }; // порядок секций OBJ: body, dark
+                else
+                    mr.sharedMaterial = _mill;
+            }
             Bounds b = GetBounds(mill);
             // Сигнальная башня на крыше станка: красный / жёлтый / зелёный.
             // Координаты считаем в мире, но хелперы ставят localPosition — переводим в локальные.
