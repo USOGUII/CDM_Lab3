@@ -367,7 +367,9 @@ public static class WorkshopBuilder
         l.color = new Color(1f, 0.96f, 0.88f);
     }
 
-    /// Доворот импортированной модели фрезеровочного станка (дверью к конвейерам).
+    /// Ориентация модели станка. Ray-тест меша (door_ray.py): открытые грани — -X
+    /// (полный проём) и -Z (углубление ~270 мм), т.е. сторона манипуляторов;
+    /// поэтому yaw 0 — gripper заходит в нишу спереди и не проходит сквозь стены.
     const float MachineYaw = 0f;
 
     static CncMachine BuildMachine()
@@ -378,13 +380,15 @@ public static class WorkshopBuilder
         // Реальная модель вертикального фрезеровочного центра (CAD-модель «в стиле
         // Haas Mini Mill», публичный репозиторий muksedulmumin/CNC-Mini-Mill-SolidWorks,
         // STL сконвертирован в OBJ). Дверь/шпиндель у неё — часть меша, не анимируются.
-        GameObject mill = PlaceModel("Assets/Models/CNCMill_2mat.obj", new Vector3(0, 0, 6), 3.6f, MachineYaw, true);
+        // ВАЖНО: yaw передаём через postYaw (после нормализации): авто-разворот по
+        // «длинной оси» внутри PlaceModel гасит yaw у почти квадратного основания.
+        GameObject mill = PlaceModel("Assets/Models/HaasTM0.obj", new Vector3(0, 0, 6), 3.6f, 0f, true, MachineYaw);
         if (mill != null)
         {
             // Временная проверка развёртки (CDM_YAWTEST): копия модели на каждый вариант yaw
             if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("CDM_YAWTEST")))
-                for (int i = 1; i < 4; i++)
-                    PlaceModel("Assets/Models/CNCMill.obj", new Vector3(4f + 4f * i, 0, 10f), 3.6f, 90f * i, true);
+                for (int i = 0; i < 3; i++)
+                    PlaceModel("Assets/Models/HaasTM0.obj", new Vector3(-15f + 4.5f * i, 0, 2f), 3.6f, 0f, true, (float)(i + 1) * 90f);
 
             mill.transform.SetParent(root.transform, true);
             // Матовый светло-серый, как на референсном рендере CAD-модели:
@@ -400,6 +404,7 @@ public static class WorkshopBuilder
                     mr.sharedMaterials = new Material[] { _mill, millDark }; // порядок секций OBJ: body, dark
                 else
                     mr.sharedMaterial = _mill;
+                Debug.Log("[WorkshopBuilder] mill renderer submeshes=" + (mesh != null ? mesh.subMeshCount : -1));
             }
             Bounds b = GetBounds(mill);
             // Сигнальная башня на крыше станка: красный / жёлтый / зелёный.
