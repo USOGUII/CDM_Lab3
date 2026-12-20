@@ -133,7 +133,7 @@ public static class WorkshopBuilder
         ctrl.partPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
         ctrl.spawnLocal = new Vector3(-4.3f, 0.44f, 0f);
         ctrl.pickPos = infeed.transform.position + new Vector3(infeed.endLocalX, 0.44f, 0f);
-        ctrl.machineInPos = new Vector3(0f, 1.85f, 4.7f); // центр дверного проёма (дверь 0.83..2.83 м), перед гранью -Z
+        ctrl.machineInPos = new Vector3(0f, 1.85f, 5.7f); // внутри корпуса (грань -Z на 4.82, глубина до 7.17)
         ctrl.placeOutPos = outfeed.transform.position + new Vector3(-4.4f, 0.44f, 0f);
         ctrl.loadStationIndex = 0;
         ctrl.unloadStationIndex = 3;
@@ -395,16 +395,40 @@ public static class WorkshopBuilder
             foreach (AudioListener al in mill.GetComponentsInChildren<AudioListener>(true))
                 Object.DestroyImmediate(al);
             // Матовый светло-серый, как на референсном рендере CAD-модели.
-            _mill = MakeMat("MatMill", new Color(0.62f, 0.64f, 0.67f), 0.02f, 0.35f);
-            int kept = 0, total = 0;
+            // Монотонный тёмно-зелёный по запросу: свои материалы FBX не сохраняем.
+            _mill = MakeMat("MatMill", new Color(0.13f, 0.30f, 0.18f), 0.02f, 0.4f);
+            int total = 0;
             foreach (MeshRenderer mr in mill.GetComponentsInChildren<MeshRenderer>(true))
             {
                 total++;
-                if (mr.sharedMaterials != null && mr.sharedMaterials.Length > 1) kept++; // FBX со своими материалами — не трогаем
-                else mr.sharedMaterial = _mill;
+                mr.sharedMaterial = _mill;
             }
-            Debug.Log("[WorkshopBuilder] mill renderers=" + total + " withFBXMats=" + kept);
+            Debug.Log("[WorkshopBuilder] mill renderers=" + total + " (all dark green)");
             Bounds b = GetBounds(mill);
+
+            // Дверца в FBX — отдельный меш. Вешаем её на петлю ( DoorHinge ),
+            // чтобы CncMachine.SetDoor реально открывала дверь и gripper
+            // загружал цилиндр внутрь корпуса, а не тыкался в глухую стенку.
+            MeshRenderer doorMR = null;
+            foreach (MeshRenderer mr in mill.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                Bounds db = mr.bounds;
+                // дверца: тонкая по Z, высокая (~2 м), стоит у передней грани (min z цеха ~4.8)
+                if (db.size.z < 0.6f && db.size.y > 1.6f && db.min.y > 0.5f && db.max.z < 6.0f)
+                    doorMR = mr;
+            }
+            Transform doorHinge = null;
+            if (doorMR != null)
+            {
+                Bounds db = doorMR.bounds;
+                doorHinge = new GameObject("DoorHinge").transform;
+                doorHinge.SetParent(root.transform, false);
+                doorHinge.position = new Vector3(db.min.x, db.center.y, db.center.z);
+                doorMR.transform.SetParent(doorHinge, true);
+                Debug.Log("[WorkshopBuilder] door pivot: " + doorHinge.position + " doorBounds=" + db);
+            }
+            else Debug.LogWarning("[WorkshopBuilder] door mesh not found, door stays static");
+
             // Сигнальная башня на крыше станка: красный / жёлтый / зелёный.
             // Ставим на верхний срез корпуса (0.72 от общей высоты — ниже мачты),
             // с запасом 5 см в корпус, чтобы башня касалась станка, а не парила.
@@ -418,6 +442,7 @@ public static class WorkshopBuilder
 
             CncMachine millM = root.AddComponent<CncMachine>();
             millM.statusLight = millLamp.GetComponent<MeshRenderer>();
+            if (doorHinge != null) millM.door = doorHinge;
             return millM;
         }
 

@@ -32,7 +32,7 @@ public class WorkshopController : MonoBehaviour
 
     [Header("Станции (мировые координаты)")]
     public Vector3 pickPos = new Vector3(-3.7f, 0.97f, 4.2f);    // конец входного конвейера
-    public Vector3 machineInPos = new Vector3(0f, 1.85f, 4.7f);   // центр дверного проёма новой модели (дверь 0.83..2.83 м, грань -Z)
+    public Vector3 machineInPos = new Vector3(0f, 1.85f, 5.7f);   // внутри корпуса станка (грань -Z на z≈4.82)
     public Vector3 placeOutPos = new Vector3(3.85f, 0.97f, 4.2f);// начало выходного конвейера
     public int loadStationIndex = 0;    // waypoint тележки, на котором происходит погрузка
     public int unloadStationIndex = 3;  // waypoint тележки, на котором происходит выгрузка
