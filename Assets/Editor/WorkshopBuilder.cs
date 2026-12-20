@@ -22,7 +22,7 @@ public static class WorkshopBuilder
 
     // Материалы (статические, заполняются в Build)
     static Material _floor, _wall, _machine, _light, _accent, _beltMat, _part,
-                   _cart, _steel, _dark, _green, _screen, _wood;
+                   _cart, _steel, _dark, _green, _screen, _wood, _red;
 
     [MenuItem("Workshop/Build Scene")]
     public static void Build()
@@ -39,8 +39,9 @@ public static class WorkshopBuilder
         _light   = MakeMat("MatMachineLight", new Color(0.85f, 0.86f, 0.88f));
         _accent  = MakeMat("MatAccent",  new Color(0.95f, 0.68f, 0.10f));
         _beltMat = MakeMat("MatBelt",    new Color(0.13f, 0.13f, 0.14f));
-        _part    = MakeMat("MatPart",    new Color(0.72f, 0.52f, 0.22f));
+        _part    = MakeMat("MatPart",    new Color(0.76f, 0.79f, 0.83f), 0.9f, 0.65f); // серебристые цилиндры
         _cart    = MakeMat("MatCart",    new Color(0.18f, 0.44f, 0.78f));
+        _red     = MakeMat("MatRedLight", new Color(0.85f, 0.12f, 0.12f), 0.1f, 0.5f);
         _steel   = MakeMat("MatSteel",   new Color(0.55f, 0.57f, 0.60f));
         _dark    = MakeMat("MatDark",    new Color(0.10f, 0.10f, 0.11f));
         _green   = MakeMat("MatGreenLight", new Color(0.15f, 0.90f, 0.25f));
@@ -55,38 +56,40 @@ public static class WorkshopBuilder
         ConveyorBelt infeed  = BuildConveyor("ConveyorIn",  new Vector3(-8.25f, 0.45f, 4.2f));
         ConveyorBelt outfeed = BuildConveyor("ConveyorOut", new Vector3(8.25f, 0.45f, 4.2f));
 
-        // --- Тележка (AGV) и маршрут ---
+        // --- Тележка: погрузчик (внешний ассет, CC-BY) + маршрут по цеху ---
         GameObject route = new GameObject("Route");
         Vector3[] wpPos =
         {
-            new Vector3(-12f, 0, -5f),
-            new Vector3(12f, 0, -5f),
-            new Vector3(12.6f, 0, 2.6f),   // станция погрузки (у конца выходного конвейера)
-            new Vector3(-12.6f, 0, 2.6f),
+            new Vector3(13.6f, 0, 2.6f),    // 0: станция погрузки (у конца выходного конвейера, вилы не задевают ленту)
+            new Vector3(16.8f, 0, 2.7f),
+            new Vector3(16.8f, 0, 10.8f),
+            new Vector3(-8f, 0, 10.2f),     // 3: станция выгрузки (у стеллажа-накопителя)
+            new Vector3(-16.8f, 0, 10.8f),
+            new Vector3(-16.8f, 0, 2.7f),
         };
-        Transform[] wps = new Transform[4];
-        for (int i = 0; i < 4; i++)
+        Transform[] wps = new Transform[wpPos.Length];
+        for (int i = 0; i < wpPos.Length; i++)
             wps[i] = Empty("WP" + i, wpPos[i], route.transform).transform;
 
         GameObject cartGo = new GameObject("Cart");
         cartGo.transform.position = wpPos[0];
-        Box("Chassis", new Vector3(1.5f, 0.3f, 0.9f), new Vector3(0, 0.35f, 0), _dark, cartGo.transform);
-        Box("Platform", new Vector3(1.7f, 0.22f, 1.1f), new Vector3(0, 0.58f, 0), _cart, cartGo.transform);
-        for (int i = 0; i < 4; i++)
+        GameObject forklift = PlaceModel("Assets/Models/Forklift.fbx", wpPos[0], 2.9f, 0f, true, 90f);
+        if (forklift != null) forklift.transform.SetParent(cartGo.transform, true);
+        // посадочные места цилиндров на вилах погрузчика (2 колонки x 3 ряда, впереди тележки)
+        Transform[] cartSlotsArr = new Transform[6];
+        for (int i = 0; i < 6; i++)
         {
-            float x = (i % 2 == 0) ? -0.6f : 0.6f;
-            float z = (i < 2) ? 0.55f : -0.55f;
-            Cyl("Wheel" + i, 0.5f, 0.16f, new Vector3(x, 0.25f, z), _dark, cartGo.transform, Quaternion.Euler(90, 0, 0));
+            float x = (i % 2 == 0) ? -0.33f : 0.33f;
+            float z = 0.75f + 0.3f * (i / 2);
+            cartSlotsArr[i] = Empty("CartSlot" + i, new Vector3(x, 0.3f, z), cartGo.transform).transform;
         }
-        Cyl("Beacon", 0.14f, 0.2f, new Vector3(0.65f, 0.82f, 0), _accent, cartGo.transform);
-        Transform slot = Empty("CartSlot", new Vector3(0, 0.89f, 0), cartGo.transform).transform;
 
         CartMover cart = cartGo.AddComponent<CartMover>();
         cart.waypoints = wps;
-        cart.speed = 2.2f;
+        cart.speed = 1.2f;   // «привычная» скорость погрузчика
         cart.dwellTime = 2.5f;
 
-        BuildDecor();
+        ShelfRack rack = BuildDecor();
 
         // --- Префаб детали ---
         GameObject partGo = Cyl("Part", 0.5f, 0.4f, new Vector3(0, 0.2f, 0), _part, null);
@@ -102,17 +105,78 @@ public static class WorkshopBuilder
         ctrl.infeed = infeed;
         ctrl.outfeed = outfeed;
         ctrl.cart = cart;
-        ctrl.cartSlot = slot;
+        ctrl.cartSlots = cartSlotsArr;
+        ctrl.rack = rack;
         ctrl.partPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
         ctrl.spawnLocal = new Vector3(-4.3f, 0.44f, 0f);
         ctrl.pickPos = infeed.transform.position + new Vector3(infeed.endLocalX, 0.44f, 0f);
         ctrl.machineInPos = new Vector3(0f, 1.2f, 5.0f);
         ctrl.placeOutPos = outfeed.transform.position + new Vector3(-4.4f, 0.44f, 0f);
-        ctrl.loadStationIndex = 2;
+        ctrl.loadStationIndex = 0;
+        ctrl.unloadStationIndex = 3;
+        ctrl.outfeedCapacity = 4;
+        ctrl.maxParts = 6;
+        ctrl.spawnInterval = 4f;
 
         EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
         EditorSceneManager.SaveScene(SceneManager.GetActiveScene(), ScenePath);
         Debug.Log("[WorkshopBuilder] Сцена цеха собрана: " + ScenePath);
+    }
+
+    /// Batch-проверка: собрать сцену и снять вид камеры в PNG (без открытия редактора).
+    /// Путь к снимку — из переменной окружения CDM_SHOT (или по умолчанию _shots/lab1.png).
+    public static void BuildAndCapture()
+    {
+        string outPng = System.Environment.GetEnvironmentVariable("CDM_SHOT");
+        if (string.IsNullOrEmpty(outPng)) outPng = "C:/Users/utesh/labs/_shots/lab1.png";
+
+        Build();
+        Camera cam = Camera.main;
+        if (cam == null) { Debug.LogError("[WorkshopBuilder] Камера не найдена для снимка."); return; }
+
+        int w = 1280, h = 800;
+        string views = System.Environment.GetEnvironmentVariable("CDM_VIEWS");
+        string[] viewList = string.IsNullOrEmpty(views)
+            ? new[] { outPng }
+            : views.Split(';');
+        foreach (string v in viewList)
+        {
+            // v = путь.png или путь.png|px,py,pz|tx,ty,tz (камера для этого снимка)
+            string[] parts = v.Split('|');
+            string path = parts[0];
+            if (parts.Length == 3)
+            {
+                Vector3 eye = ParseVec3(parts[1]);
+                Vector3 aim = ParseVec3(parts[2]);
+                cam.transform.position = eye;
+                cam.transform.rotation = Quaternion.LookRotation((aim - eye).normalized);
+            }
+            RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
+            RenderTexture prevActive = RenderTexture.active;
+            RenderTexture prevTarget = cam.targetTexture;
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            tex.Apply();
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+            System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+            RenderTexture.active = prevActive;
+            cam.targetTexture = prevTarget;
+            Object.DestroyImmediate(rt);
+            Object.DestroyImmediate(tex);
+            Debug.Log("[WorkshopBuilder] Скриншот сохранён: " + path);
+        }
+    }
+
+    static Vector3 ParseVec3(string s)
+    {
+        string[] c = s.Split(',');
+        return new Vector3(
+            float.Parse(c[0], System.Globalization.CultureInfo.InvariantCulture),
+            float.Parse(c[1], System.Globalization.CultureInfo.InvariantCulture),
+            float.Parse(c[2], System.Globalization.CultureInfo.InvariantCulture));
     }
 
     // ---------------- Помощники ----------------
@@ -123,26 +187,29 @@ public static class WorkshopBuilder
         if (!AssetDatabase.IsValidFolder(path)) AssetDatabase.CreateFolder(parent, name);
     }
 
-    static Material MakeMat(string name, Color color)
+    static Material MakeMat(string name, Color color, float metallic = 0.05f, float gloss = 0.4f)
     {
         string path = "Assets/Materials/" + name + ".mat";
-        Material existing = AssetDatabase.LoadAssetAtPath<Material>(path);
-        if (existing != null) return existing;
+        Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
 
-        Shader shader = Shader.Find("Standard")
-                     ?? Shader.Find("Universal Render Pipeline/Lit")
-                     ?? Shader.Find("Diffuse");
-        if (shader == null)
+        if (mat == null)
         {
-            Debug.LogError("[WorkshopBuilder] Не найден подходящий шейдер (Standard/URP Lit/Diffuse).");
-            return null;
+            Shader shader = Shader.Find("Standard")
+                         ?? Shader.Find("Universal Render Pipeline/Lit")
+                         ?? Shader.Find("Diffuse");
+            if (shader == null)
+            {
+                Debug.LogError("[WorkshopBuilder] Не найден подходящий шейдер (Standard/URP Lit/Diffuse).");
+                return null;
+            }
+            mat = new Material(shader);
+            AssetDatabase.CreateAsset(mat, path);
         }
 
-        Material mat = new Material(shader);
+        // свойства применяются и к уже существующему материалу (идемпотентное обновление)
         mat.color = color;
-        if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.4f);
-        if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.05f);
-        AssetDatabase.CreateAsset(mat, path);
+        if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", gloss);
+        if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
         return mat;
     }
 
@@ -175,6 +242,73 @@ public static class WorkshopBuilder
         go.transform.SetParent(parent, false);
         go.transform.localPosition = localPos;
         return go;
+    }
+
+    /// Загружает внешнюю модель (FBX/OBJ), нормализует масштаб (длинная горизонтальная
+    /// ось -> X, targetWidth метров) и ставит на пол в worldPos. Null — если ассет не импортирован.
+    /// fixRoll: если модель «лежит на боку» (перевёрнутая ось вверх), поднять её,
+    /// выбрав знак roll вокруг продольной оси по максимуму высоты.
+    static GameObject PlaceModel(string assetPath, Vector3 worldPos, float targetWidth, float yawDeg, bool fixRoll = false, float postYaw = 0f)
+    {
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+        if (prefab == null)
+        {
+            Debug.LogWarning("[WorkshopBuilder] Модель не импортирована: " + assetPath);
+            return null;
+        }
+
+        GameObject go = Object.Instantiate(prefab);
+        go.name = prefab.name;
+        go.transform.position = worldPos;
+        if (!Mathf.Approximately(yawDeg, 0f)) go.transform.Rotate(0f, yawDeg, 0f);
+
+        if (fixRoll)
+        {
+            Bounds b0 = GetBounds(go);
+            Quaternion r0 = go.transform.rotation;
+            go.transform.Rotate(90f, 0, 0);
+            Bounds bp = GetBounds(go);
+            if (bp.size.y < b0.size.y)
+            {
+                go.transform.rotation = r0;
+                go.transform.Rotate(-90f, 0, 0);
+                Bounds bm = GetBounds(go);
+                if (bm.size.y < b0.size.y) go.transform.rotation = r0;
+            }
+        }
+
+        Bounds b = GetBounds(go);
+        if (b.size.z > b.size.x)
+        {
+            go.transform.Rotate(0f, 90f, 0f);
+            b = GetBounds(go);
+        }
+        float scale = targetWidth / Mathf.Max(b.size.x, 0.001f);
+        go.transform.localScale = go.transform.localScale * scale;
+        b = GetBounds(go);
+        // центровка по X/Z в worldPos и посадка низа на пол
+        go.transform.position += new Vector3(worldPos.x - b.center.x, -b.min.y, worldPos.z - b.center.z);
+        if (!Mathf.Approximately(postYaw, 0f))
+        {
+            // доворот вокруг центра после нормализации (выбор «куда смотрит нос»)
+            b = GetBounds(go);
+            go.transform.RotateAround(b.center, Vector3.up, postYaw);
+            b = GetBounds(go);
+            go.transform.position += new Vector3(worldPos.x - b.center.x, 0f, worldPos.z - b.center.z);
+        }
+        return go;
+    }
+
+    static Bounds GetBounds(GameObject go)
+    {
+        Bounds b = new Bounds();
+        bool first = true;
+        foreach (MeshRenderer mr in go.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            if (first) { b = mr.bounds; first = false; }
+            else b.Encapsulate(mr.bounds);
+        }
+        return b;
     }
 
     // ---------------- Отдельные объекты сцены ----------------
@@ -219,16 +353,38 @@ public static class WorkshopBuilder
         Box("TopStripe", new Vector3(4.62f, 0.24f, 3.42f), new Vector3(0, 3.32f, 0), _accent, t);
         Box("DoorFrame", new Vector3(2.7f, 2.5f, 0.16f), new Vector3(0, 1.35f, -1.78f), _light, t);
 
+        // Пьедестал и защитные элементы
+        Box("Plinth", new Vector3(4.75f, 0.28f, 3.55f), new Vector3(0, 0.14f, 0), _dark, t);
+        Box("HazardStripe", new Vector3(4.62f, 0.16f, 3.42f), new Vector3(0, 0.36f, 0), _accent, t);
+
         // Распашная дверь: pivot у левого края, дверца смещена вправо от петли
         Transform pivot = Empty("DoorPivot", new Vector3(-1.15f, 1.35f, -1.70f), t).transform;
         GameObject door = Box("Door", new Vector3(2.3f, 2.1f, 0.12f), new Vector3(1.15f, 0, 0), _light, pivot);
         Box("DoorWindow", new Vector3(1.3f, 1.1f, 0.06f), new Vector3(0, 0.15f, -0.07f), _dark, door.transform);
+        Box("DoorHandle", new Vector3(0.08f, 0.5f, 0.1f), new Vector3(0.95f, 0, -0.12f), _dark, door.transform);
+
+        // Рёбра жёсткости по бокам, ventilation grille сзади, шильдик
+        for (int i = 0; i < 3; i++)
+        {
+            float z = -1.0f + i * 1.0f;
+            Box("RibL" + i, new Vector3(0.08f, 2.3f, 0.5f), new Vector3(-2.32f, 1.55f, z), _steel, t);
+            Box("RibR" + i, new Vector3(0.08f, 2.3f, 0.5f), new Vector3(2.32f, 1.55f, z), _steel, t);
+        }
+        Box("Vent1", new Vector3(1.5f, 0.5f, 0.08f), new Vector3(-0.9f, 2.2f, 1.72f), _dark, t);
+        Box("Vent2", new Vector3(1.5f, 0.5f, 0.08f), new Vector3(0.9f, 2.2f, 1.72f), _dark, t);
+        Box("NamePlate", new Vector3(1.4f, 0.34f, 0.06f), new Vector3(-1.2f, 2.85f, -1.72f), _accent, t);
 
         Box("ControlPanel", new Vector3(0.95f, 1.3f, 0.35f), new Vector3(1.75f, 1.75f, -1.6f), _dark, t);
         Box("Screen", new Vector3(0.65f, 0.5f, 0.06f), new Vector3(1.75f, 2.0f, -1.8f), _screen, t);
+        Cyl("Btn1", 0.09f, 0.06f, new Vector3(1.5f, 1.45f, -1.8f), _green, t, Quaternion.Euler(90, 0, 0));
+        Cyl("Btn2", 0.09f, 0.06f, new Vector3(1.75f, 1.45f, -1.8f), _accent, t, Quaternion.Euler(90, 0, 0));
+        Cyl("Btn3", 0.09f, 0.06f, new Vector3(2.0f, 1.45f, -1.8f), _red, t, Quaternion.Euler(90, 0, 0));
 
-        Cyl("LightPole", 0.07f, 0.35f, new Vector3(1.8f, 3.45f, -1.0f), _dark, t);
-        GameObject lamp = Cyl("StatusLight", 0.22f, 0.3f, new Vector3(1.8f, 3.75f, -1.0f), _green, t);
+        // Сигнальная башня: красный / жёлтый / зелёный
+        Cyl("LightPole", 0.07f, 0.3f, new Vector3(1.8f, 3.55f, -1.0f), _dark, t);
+        Cyl("LampRed", 0.22f, 0.2f, new Vector3(1.8f, 3.78f, -1.0f), _red, t);
+        Cyl("LampYellow", 0.22f, 0.2f, new Vector3(1.8f, 4.0f, -1.0f), _accent, t);
+        GameObject lamp = Cyl("StatusLight", 0.22f, 0.2f, new Vector3(1.8f, 4.22f, -1.0f), _green, t);
 
         GameObject spindleGo = Cyl("Spindle", 0.55f, 0.7f, new Vector3(0, 1.3f, 0.6f), _steel, t);
 
@@ -309,10 +465,36 @@ public static class WorkshopBuilder
         return belt;
     }
 
-    static void BuildDecor()
+    static ShelfRack BuildDecor()
     {
-        // Стеллажи
-        BuildShelf("Shelf1", new Vector3(-8f, 0, 11.6f));
+        // Стеллаж-накопитель (внешний ассет): сюда тележка привозит готовые цилиндры.
+        // Если OBJ не импортируется — fallback на FBX (Quaternius, CC0).
+        GameObject rackGo = PlaceModel("Assets/Models/WarehouseShelving.obj", new Vector3(-8f, 0, 11.6f), 2.8f, 0f)
+                         ?? PlaceModel("Assets/Models/ShelfTall.fbx", new Vector3(-8f, 0, 11.6f), 2.2f, 0f);
+        ShelfRack rack = null;
+        if (rackGo != null)
+        {
+            rack = rackGo.AddComponent<ShelfRack>();
+            Bounds rb = GetBounds(rackGo);
+            for (int lv = 0; lv < 3; lv++)
+                for (int c = 0; c < 3; c++)
+                {
+                    Vector3 wp = new Vector3(
+                        rb.center.x + (c - 1) * 0.8f,
+                        rb.min.y + rb.size.y * (0.26f + 0.25f * lv),
+                        rb.center.z);
+                    Transform s = new GameObject("RackSlot" + lv + "_" + c).transform;
+                    s.SetParent(rackGo.transform, false);
+                    s.localPosition = rackGo.transform.InverseTransformPoint(wp);
+                    rack.slots.Add(s);
+                }
+        }
+        else
+        {
+            Debug.LogError("[WorkshopBuilder] Модель стеллажа-накопителя не найдена.");
+        }
+
+        // Декоративный стеллаж
         BuildShelf("Shelf2", new Vector3(8f, 0, 11.6f));
 
         // Верстак (сверлильный станок) — «прилегающее оборудование» цеха
@@ -327,6 +509,8 @@ public static class WorkshopBuilder
         Box("Bin1", new Vector3(0.8f, 0.5f, 0.8f), new Vector3(-3.5f, 0.25f, 11.3f), _part);
         Box("Bin2", new Vector3(0.8f, 0.5f, 0.8f), new Vector3(-2.3f, 0.25f, 11.5f), _cart);
         Box("Bin3", new Vector3(0.8f, 0.5f, 0.8f), new Vector3(-3.0f, 0.25f, 12.3f), _accent);
+
+        return rack;
     }
 
     static void BuildShelf(string name, Vector3 pos)

@@ -4,9 +4,12 @@ using UnityEngine;
 
 /// <summary>
 /// Оркестратор обрабатывающей ячейки (ЛР1).
-/// Цикл: деталь появляется на входном конвейере -> манипулятор загрузки ставит её
+/// Цикл: деталь появляется на входном конвейере и едет в очередь к стопору;
+/// когда деталь достигла конца входной ленты, манипулятор загрузки ставит её
 /// в станок ЧПУ -> станок обрабатывает -> манипулятор выгрузки ставит деталь
-/// на выходной конвейер -> тележка (AGV) забирает её на станции погрузки.
+/// на выходной конвейер (очередь без стаканных деталей) -> тележка-погрузчик
+/// забирает готовые цилиндры со stations погрузки и ставит их на стеллаж-накопитель.
+/// Станок не начинает новую партию, пока выходная лента заполнена.
 /// Всё запускается автоматически при старте (Play).
 /// </summary>
 public class WorkshopController : MonoBehaviour
@@ -18,19 +21,22 @@ public class WorkshopController : MonoBehaviour
     public ConveyorBelt infeed;
     public ConveyorBelt outfeed;
     public CartMover cart;
-    public Transform cartSlot;   // посадочное место детали на тележке
+    public Transform[] cartSlots;   // посадочные места деталей на тележке
+    public ShelfRack rack;          // стеллаж-накопитель готовой продукции
 
     [Header("Деталь")]
     public GameObject partPrefab;
-    public float spawnInterval = 6f;   // сек между появлением новых деталей
-    public int maxParts = 3;           // максимум деталей «в работе» одновременно
+    public float spawnInterval = 4f;    // сек между появлением новых деталей
+    public int maxParts = 6;            // максимум деталей «в работе» одновременно
     public Vector3 spawnLocal = new Vector3(-4.3f, 0.44f, 0f); // локально входному конвейеру
 
     [Header("Станции (мировые координаты)")]
     public Vector3 pickPos = new Vector3(-3.7f, 0.89f, 4.2f);    // конец входного конвейера
     public Vector3 machineInPos = new Vector3(0f, 1.2f, 5.0f);   // внутри станка
     public Vector3 placeOutPos = new Vector3(3.85f, 0.89f, 4.2f);// начало выходного конвейера
-    public int loadStationIndex = 2;  // waypoint тележки, на котором происходит погрузка
+    public int loadStationIndex = 0;    // waypoint тележки, на котором происходит погрузка
+    public int unloadStationIndex = 3;  // waypoint тележки, на котором происходит выгрузка
+    public int outfeedCapacity = 4;     // выходная лента «заполнена» при таком числе деталей
 
     [Header("Управление линией (ЛР3)")]
     public bool lineEnabled = true;   // false: новые детали не спавнятся, цикл ячейки не стартует
@@ -43,18 +49,16 @@ public class WorkshopController : MonoBehaviour
     public Vector3 parkLocal = new Vector3(0.7f, 1.35f, 0f);
 
     GameObject readyPart;
-    readonly List<GameObject> waitingForCart = new List<GameObject>();
     bool machineDoneFlag;
-    int inCycle; // деталей «в цикле» (в руках/в станке/на тележке по пути)
+    int inCycle; // деталей «в цикле» (на ленте/в руках/в станке)
 
     void Start()
     {
         infeed.PartReachedEnd += OnInfeedEnd;
-        outfeed.PartReachedEnd += OnOutfeedEnd;
         machine.ProcessingCompleted += OnMachineDone;
         StartCoroutine(SpawnLoop());
         StartCoroutine(CellLoop());
-        StartCoroutine(CartLoadingLoop());
+        StartCoroutine(CartLogisticsLoop());
         ParkArm(armIn);
         ParkArm(armOut);
     }
@@ -65,87 +69,93 @@ public class WorkshopController : MonoBehaviour
         {
             yield return Wait(spawnInterval);
             if (!lineEnabled) continue; // ЛР3: линия на паузе — новые детали не спавнятся
-            if (infeed.PartCount + waitingForCart.Count + inCycle >= maxParts) continue;
+            if (infeed.PartCount + inCycle >= maxParts) continue;
             GameObject go = Instantiate(partPrefab, infeed.transform);
             go.transform.localPosition = spawnLocal;
             infeed.AddPart(go);
         }
     }
 
+    /// Деталь достигла конца входной ленты. Станок берёт её только теперь:
+    /// если ячейка свободна — деталь становится готовой к съёму; если занята —
+    /// она просто стоит в очереди на ленте (зазор держит ConveyorBelt).
     void OnInfeedEnd(GameObject part)
     {
-        if (readyPart == null)
-        {
-            readyPart = part; // деталь дошла до стопора — ждёт манипулятор
-        }
-        else
-        {
-            // Очередь: отодвигаем деталь назад и возвращаем её на конвейер,
-            // чтобы не наезжать на готовую к съёму.
-            Vector3 p = part.transform.localPosition;
-            part.transform.localPosition = new Vector3(p.x - 1.2f, p.y, p.z);
-            StartCoroutine(ReQueue(part));
-        }
-    }
-
-    IEnumerator ReQueue(GameObject part)
-    {
-        yield return Wait(0.2f);
-        if (part != null) infeed.AddPart(part);
-    }
-
-    void OnOutfeedEnd(GameObject part)
-    {
-        waitingForCart.Add(part);
-        // Не копим готовые детали в одной точке (стопкой наезжают друг в друга):
-        // выстраиваем их в очередь за стопором выходного конвейера.
-        if (part != null && outfeed != null)
-        {
-            Vector3 p = part.transform.localPosition;
-            p.x = outfeed.endLocalX - 0.9f * (waitingForCart.Count - 1);
-            part.transform.localPosition = p;
-        }
+        if (readyPart == null) readyPart = part;
     }
 
     void OnMachineDone() { machineDoneFlag = true; }
 
-    IEnumerator CartLoadingLoop()
+    // ---------------- Логистика тележки ----------------
+
+    IEnumerator CartLogisticsLoop()
     {
         while (true)
         {
             yield return null;
-            if (waitingForCart.Count == 0) continue;
-            if (cart != null && cart.Waiting && cart.StoppedAt == loadStationIndex)
-            {
-                int slot = 0;
-                foreach (GameObject p in waitingForCart)
-                {
-                    if (p == null) continue;
-                    p.transform.SetParent(cartSlot, false);
-                    // разкладываем готовые детали по местам на платформе, а не в одну точку
-                    p.transform.localPosition = new Vector3(0.7f * slot, 0f, 0f);
-                    slot++;
-                }
-                waitingForCart.Clear();
-                inCycle = Mathf.Max(0, inCycle - 1);
-            }
+            if (cart == null || !cart.Waiting) continue;
+            if (cart.StoppedAt == loadStationIndex) LoadCart();
+            else if (cart.StoppedAt == unloadStationIndex) UnloadCart();
         }
     }
+
+    void LoadCart()
+    {
+        if (outfeed == null || cartSlots == null) return;
+        foreach (Transform s in cartSlots)
+        {
+            if (outfeed.PartCount == 0) break;
+            if (PartOn(s) != null) continue;          // слот занят
+            GameObject part = outfeed.Parts[0];       // ведущая деталь у стопора
+            outfeed.RemovePart(part);
+            part.transform.SetParent(s, false);
+            part.transform.localPosition = Vector3.zero;
+            inCycle = Mathf.Max(0, inCycle - 1);
+        }
+    }
+
+    void UnloadCart()
+    {
+        if (rack == null || cartSlots == null) return;
+        foreach (Transform s in cartSlots)
+        {
+            if (rack.IsFull) break;
+            GameObject part = PartOn(s);
+            if (part == null) continue;
+            rack.TryStore(part);
+        }
+    }
+
+    static GameObject PartOn(Transform slot)
+    {
+        if (slot == null) return null;
+        for (int i = 0; i < slot.childCount; i++)
+        {
+            Transform c = slot.GetChild(i);
+            if (c != null) return c.gameObject;
+        }
+        return null;
+    }
+
+    // ---------------- Цикл ячейки ----------------
 
     IEnumerator CellLoop()
     {
         while (true)
         {
-            yield return new WaitUntil(() => lineEnabled); // ЛР3: пауза между циклами ячейки
-            yield return new WaitUntil(() => readyPart != null);
+            yield return new WaitUntil(() => lineEnabled);          // ЛР3: пауза между циклами
+            // станок не начинает новую партию, пока выходная лента заполнена
+            yield return new WaitUntil(() => outfeed == null || outfeed.PartCount < outfeedCapacity);
+            yield return new WaitUntil(() => readyPart != null);    // ждём прибытие детали в конец 1-й ленты
             GameObject part = readyPart;
             readyPart = null;
+            infeed.RemovePart(part);
             inCycle++;
 
             machine.SetDoor(true);
             yield return Wait(1.2f);
 
-            // --- манипулятор загрузки:pick-up со стопора -> в станок ---
+            // --- манипулятор загрузки: pick-up со стопора -> в станок ---
             yield return MoveArm(armIn, pickPos);
             armIn.Grip(false); yield return Wait(0.35f);
             armIn.Grip(true);  yield return Wait(0.45f);
