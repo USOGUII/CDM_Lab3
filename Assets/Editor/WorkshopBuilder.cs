@@ -133,7 +133,7 @@ public static class WorkshopBuilder
         ctrl.partPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
         ctrl.spawnLocal = new Vector3(-4.3f, 0.44f, 0f);
         ctrl.pickPos = infeed.transform.position + new Vector3(infeed.endLocalX, 0.44f, 0f);
-        ctrl.machineInPos = new Vector3(0f, 1.2f, 5.0f);
+        ctrl.machineInPos = new Vector3(0f, 1.85f, 4.7f); // центр дверного проёма (дверь 0.83..2.83 м), перед гранью -Z
         ctrl.placeOutPos = outfeed.transform.position + new Vector3(-4.4f, 0.44f, 0f);
         ctrl.loadStationIndex = 0;
         ctrl.unloadStationIndex = 3;
@@ -367,10 +367,9 @@ public static class WorkshopBuilder
         l.color = new Color(1f, 0.96f, 0.88f);
     }
 
-    /// Ориентация модели станка. Ray-тест меша (door_ray.py): открытые грани — -X
-    /// (полный проём) и -Z (углубление ~270 мм), т.е. сторона манипуляторов;
-    /// поэтому yaw 0 — gripper заходит в нишу спереди и не проходит сквозь стены.
-    const float MachineYaw = 0f;
+    /// Ориентация модели станка: 180° — поворот по просьбе пользователя, чтобы
+    /// дверной проём смотрел в сторону манипуляторов/конвейеров (грань -Z).
+    const float MachineYaw = 180f;
 
     static CncMachine BuildMachine()
     {
@@ -388,6 +387,13 @@ public static class WorkshopBuilder
         if (mill != null)
         {
             mill.transform.SetParent(root.transform, true);
+            // FBX из SolidWorks/Blender тащит свои камеры («SOLIDWORKS Viewport»,
+            // «Default Camera», «Camera»…) — удаляем, чтобы не мусорить в сцене и
+            // не путать Camera.main.
+            foreach (Camera c in mill.GetComponentsInChildren<Camera>(true))
+                Object.DestroyImmediate(c);
+            foreach (AudioListener al in mill.GetComponentsInChildren<AudioListener>(true))
+                Object.DestroyImmediate(al);
             // Матовый светло-серый, как на референсном рендере CAD-модели.
             _mill = MakeMat("MatMill", new Color(0.62f, 0.64f, 0.67f), 0.02f, 0.35f);
             int kept = 0, total = 0;
@@ -400,7 +406,10 @@ public static class WorkshopBuilder
             Debug.Log("[WorkshopBuilder] mill renderers=" + total + " withFBXMats=" + kept);
             Bounds b = GetBounds(mill);
             // Сигнальная башня на крыше станка: красный / жёлтый / зелёный.
-            Vector3 topWorld = new Vector3(b.center.x + b.size.x * 0.30f, b.max.y, b.center.z + b.size.z * 0.25f);
+            // Ставим на верхний срез корпуса (0.72 от общей высоты — ниже мачты),
+            // с запасом 5 см в корпус, чтобы башня касалась станка, а не парила.
+            float cabTop = b.min.y + b.size.y * 0.72f - 0.05f;
+            Vector3 topWorld = new Vector3(b.center.x + b.size.x * 0.30f, cabTop, b.center.z + b.size.z * 0.25f);
             Vector3 top = root.transform.InverseTransformPoint(topWorld);
             Cyl("LightPole", 0.07f, 0.3f, top + new Vector3(0f, 0.15f, 0f), _dark, root.transform);
             Cyl("LampRed", 0.22f, 0.2f, top + new Vector3(0f, 0.40f, 0f), _red, root.transform);
