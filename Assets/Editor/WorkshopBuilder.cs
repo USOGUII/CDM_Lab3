@@ -382,34 +382,25 @@ public static class WorkshopBuilder
         // STL сконвертирован в OBJ). Дверь/шпиндель у неё — часть меша, не анимируются.
         // ВАЖНО: yaw передаём через postYaw (после нормализации): авто-разворот по
         // «длинной оси» внутри PlaceModel гасит yaw у почти квадратного основания.
-        GameObject mill = PlaceModel("Assets/Models/HaasTM0.obj", new Vector3(0, 0, 6), 3.6f, 0f, true, MachineYaw);
+        // Новая модель пользователя (haas-tm0-3-axis-mill, экспорт Blender, FBX).
+        // Ширина 2.4 м: при 3.6 м станок 5 м в высоту и дверь вне досягаемости манипулятора.
+        GameObject mill = PlaceModel("Assets/Models/HaasTM0.fbx", new Vector3(0, 0, 6), 2.4f, 0f, true, MachineYaw);
         if (mill != null)
         {
-            // Временная проверка развёртки (CDM_YAWTEST): копия модели на каждый вариант yaw
-            if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("CDM_YAWTEST")))
-                for (int i = 0; i < 3; i++)
-                    PlaceModel("Assets/Models/HaasTM0.obj", new Vector3(-15f + 4.5f * i, 0, 2f), 3.6f, 0f, true, (float)(i + 1) * 90f);
-
             mill.transform.SetParent(root.transform, true);
-            // Матовый светло-серый, как на референсном рендере CAD-модели:
-            // никакого «зеркала» — станок выглядит крашеным металлом.
+            // Матовый светло-серый, как на референсном рендере CAD-модели.
             _mill = MakeMat("MatMill", new Color(0.62f, 0.64f, 0.67f), 0.02f, 0.35f);
-            // Тёмная группа (ноги, станина, mast, панели) — как тёмный акцент на референсе.
-            Material millDark = MakeMat("MatMillDark", new Color(0.22f, 0.23f, 0.25f), 0.10f, 0.5f);
+            int kept = 0, total = 0;
             foreach (MeshRenderer mr in mill.GetComponentsInChildren<MeshRenderer>(true))
             {
-                MeshFilter mf = mr.GetComponent<MeshFilter>();
-                Mesh mesh = mf != null ? mf.sharedMesh : null;
-                if (mesh != null && mesh.subMeshCount == 2)
-                    mr.sharedMaterials = new Material[] { _mill, millDark }; // порядок секций OBJ: body, dark
-                else
-                    mr.sharedMaterial = _mill;
-                Debug.Log("[WorkshopBuilder] mill renderer submeshes=" + (mesh != null ? mesh.subMeshCount : -1));
+                total++;
+                if (mr.sharedMaterials != null && mr.sharedMaterials.Length > 1) kept++; // FBX со своими материалами — не трогаем
+                else mr.sharedMaterial = _mill;
             }
+            Debug.Log("[WorkshopBuilder] mill renderers=" + total + " withFBXMats=" + kept);
             Bounds b = GetBounds(mill);
             // Сигнальная башня на крыше станка: красный / жёлтый / зелёный.
-            // Координаты считаем в мире, но хелперы ставят localPosition — переводим в локальные.
-            Vector3 topWorld = new Vector3(b.center.x + b.size.x * 0.30f, b.min.y + 2.25f, b.center.z + b.size.z * 0.25f);
+            Vector3 topWorld = new Vector3(b.center.x + b.size.x * 0.30f, b.max.y, b.center.z + b.size.z * 0.25f);
             Vector3 top = root.transform.InverseTransformPoint(topWorld);
             Cyl("LightPole", 0.07f, 0.3f, top + new Vector3(0f, 0.15f, 0f), _dark, root.transform);
             Cyl("LampRed", 0.22f, 0.2f, top + new Vector3(0f, 0.40f, 0f), _red, root.transform);
